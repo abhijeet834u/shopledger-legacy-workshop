@@ -1,0 +1,65 @@
+var test = require('node:test');
+var assert = require('node:assert/strict');
+var pricing = require('./lib/pricing');
+var invoice = require('./lib/invoice');
+
+test('invoice matches HSN-based order GST and CGST/SGST breakdown', function () {
+  var items = [
+    { id: 1, name: 'Dal', sku: 'DAL-1', hsn: '0713', price: 100, qty: 1 },
+    { id: 2, name: 'Tea', sku: 'TEA-1', hsn: '0902', price: 100, qty: 1 }
+  ];
+  var order = { items: items, coupon: '' };
+
+  var billed = pricing.computeTotals(items, '');
+  var printed = invoice.computeInvoiceFigures(order);
+
+  assert.deepEqual(
+    { subtotal: billed.subtotal, tax: billed.tax, cgst: billed.cgst, sgst: billed.sgst, total: billed.total },
+    { subtotal: 200, tax: 23, cgst: 11.5, sgst: 11.5, total: 223 }
+  );
+  assert.deepEqual(
+    { subtotal: printed.subtotal, tax: printed.tax, cgst: printed.cgst, sgst: printed.sgst, total: printed.total },
+    { subtotal: billed.subtotal, tax: billed.tax, cgst: billed.cgst, sgst: billed.sgst, total: billed.total }
+  );
+  assert.deepEqual(printed.rows.map(function (row) { return row.gstPercent; }), [5, 18]);
+});
+
+test('invoice matches order discount, tax, and total for SAVE10', function () {
+  var items = [
+    { id: 1, name: 'Tea', sku: 'TEA-1', hsn: '0902', price: 2000, qty: 1 }
+  ];
+  var order = { items: items, coupon: 'SAVE10' };
+
+  var billed = pricing.computeTotals(items, 'SAVE10');
+  var printed = invoice.computeInvoiceFigures(order);
+
+  assert.deepEqual(
+    { subtotal: billed.subtotal, discount: billed.discount, tax: billed.tax, cgst: billed.cgst, sgst: billed.sgst, total: billed.total },
+    { subtotal: 2000, discount: 150, tax: 333, cgst: 166.5, sgst: 166.5, total: 2183 }
+  );
+  assert.deepEqual(
+    { subtotal: printed.subtotal, discount: printed.discount, tax: printed.tax, cgst: printed.cgst, sgst: printed.sgst, total: printed.total },
+    { subtotal: billed.subtotal, discount: billed.discount, tax: billed.tax, cgst: billed.cgst, sgst: billed.sgst, total: billed.total }
+  );
+  assert.equal(printed.rows[0].line, 1850);
+  assert.equal(printed.rows[0].lineTax, 333);
+});
+
+test('invoice and order pricing interpret fractional gstRate consistently', function () {
+  var items = [
+    { id: 1, name: 'Item', sku: 'ITEM-1', hsn: '0902', gstRate: 0.18, price: 100, qty: 1 }
+  ];
+  var order = { items: items, coupon: '' };
+
+  var billed = pricing.computeTotals(items, '');
+  var printed = invoice.computeInvoiceFigures(order);
+
+  assert.deepEqual(
+    { tax: billed.tax, total: billed.total },
+    { tax: 18, total: 118 }
+  );
+  assert.deepEqual(
+    { tax: printed.tax, total: printed.total, displayedPercent: printed.rows[0].gstPercent },
+    { tax: billed.tax, total: billed.total, displayedPercent: 18 }
+  );
+});
